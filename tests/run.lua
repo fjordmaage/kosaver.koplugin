@@ -175,6 +175,102 @@ do
     check(h[#h] == "k300" and h[1] == "k45", "history keeps the newest entries")
 end
 
+-- New-image boost ----------------------------------------------------------------
+
+do
+    local now = 1000 * 86400
+    local boost = { enabled = true, days = 14, stars = 2 }
+    check(Picker.effectiveStars(nil, now - 86400, now, boost) == 2,
+        "a new unstarred image gets the boost")
+    check(Picker.effectiveStars(3, now - 86400, now, boost) == 5,
+        "boost stacks on top of real stars")
+    check(Picker.effectiveStars(1, now - 20 * 86400, now, boost) == 1,
+        "boost expires after boost.days")
+    check(Picker.effectiveStars(1, 0, now, boost) == 1,
+        "first_seen 0 (pre-install images) is never boosted")
+    check(Picker.effectiveStars(1, now - 86400, now, { enabled = false, days = 14, stars = 2 }) == 1,
+        "disabled boost adds nothing")
+    check(Picker.effectiveStars(nil, nil, now, boost) == 0,
+        "unknown first_seen is never boosted")
+end
+
+-- Variant names -------------------------------------------------------------------
+
+do
+    local Variants = require("variants")
+    local b, v = Variants.parse("pic.jpg")
+    check(b == "pic" and v == nil, "original parses to base, no variant")
+    b, v = Variants.parse("sub/pic.kosaver-v2.png")
+    check(b == "sub/pic" and v == 2, "variant parses to base + number, keeping subdirs")
+    b, v = Variants.parse("noext")
+    check(b == "noext" and v == nil, "extensionless file is its own base")
+    b, v = Variants.parse("a.b/pic.png")
+    check(b == "a.b/pic" and v == nil, "dots in directory names don't confuse the parser")
+    check(Variants.variantName("sub/pic", 3) == "sub/pic.kosaver-v3.png",
+        "variant names round-trip")
+    b, v = Variants.parse(Variants.variantName("x/y", 12))
+    check(b == "x/y" and v == 12, "parse(variantName()) round-trips")
+end
+
+-- Contrast-stretch LUT ---------------------------------------------------------------
+
+do
+    local Levels = require("levels")
+    -- A washed-out image: only values 100..150 are used.
+    local hist = {}
+    for i = 1, 256 do hist[i] = 0 end
+    for val = 100, 150 do hist[val + 1] = 10 end
+    local lut = Levels.computeLUT(hist, { clip = 0.01, strength = 1 })
+    check(lut[101] <= 10, "black point is dragged near 0 (got " .. lut[101] .. ")")
+    check(lut[151] >= 245, "white point is dragged near 255 (got " .. lut[151] .. ")")
+    local monotonic = true
+    for i = 2, 256 do
+        if lut[i] < lut[i - 1] then monotonic = false break end
+    end
+    check(monotonic, "LUT is monotonic")
+    -- strength 0 = identity
+    lut = Levels.computeLUT(hist, { strength = 0 })
+    local ident = true
+    for i = 1, 256 do
+        if lut[i] ~= i - 1 then ident = false break end
+    end
+    check(ident, "strength 0 gives the identity LUT")
+    -- empty histogram = identity, no crash
+    lut = Levels.computeLUT({}, {})
+    check(lut[1] == 0 and lut[256] == 255, "empty histogram gives the identity LUT")
+    -- half strength lands between
+    lut = Levels.computeLUT(hist, { clip = 0.01, strength = 0.5 })
+    check(lut[101] > 10 and lut[101] < 100, "strength 0.5 moves values halfway")
+end
+
+-- Schedules ---------------------------------------------------------------------------
+
+do
+    local Sched = require("sched")
+    check(not Sched.matches(nil, { min = 0, wday = 1, month = 1 }), "nil schedule never matches")
+    check(not Sched.matches({ enabled = false }, { min = 0, wday = 1, month = 1 }),
+        "disabled schedule never matches")
+    check(Sched.matches({ enabled = true }, { min = 600, wday = 3, month = 6 }),
+        "schedule without constraints always matches")
+    -- normal window 09:00-17:00
+    local day = { enabled = true, from = 540, to = 1020 }
+    check(Sched.matches(day, { min = 600, wday = 1, month = 1 }), "inside a normal window")
+    check(not Sched.matches(day, { min = 60, wday = 1, month = 1 }), "outside a normal window")
+    check(not Sched.matches(day, { min = 1020, wday = 1, month = 1 }), "window end is exclusive")
+    -- overnight window 22:00-07:00
+    local night = { enabled = true, from = 1320, to = 420 }
+    check(Sched.matches(night, { min = 1380, wday = 1, month = 1 }), "overnight window after midnight start")
+    check(Sched.matches(night, { min = 120, wday = 1, month = 1 }), "overnight window before morning end")
+    check(not Sched.matches(night, { min = 600, wday = 1, month = 1 }), "overnight window excludes daytime")
+    -- day + month constraints
+    local weekend = { enabled = true, days = { [1] = true, [7] = true } }
+    check(Sched.matches(weekend, { min = 0, wday = 7, month = 1 }), "day set matches Saturday")
+    check(not Sched.matches(weekend, { min = 0, wday = 3, month = 1 }), "day set excludes Tuesday")
+    local winter = { enabled = true, months = { [12] = true, [1] = true, [2] = true } }
+    check(Sched.matches(winter, { min = 0, wday = 1, month = 12 }), "month set matches December")
+    check(not Sched.matches(winter, { min = 0, wday = 1, month = 7 }), "month set excludes July")
+end
+
 -- Result -------------------------------------------------------------------------
 
 print("")

@@ -16,6 +16,4 @@ jobs:
         run: lua5.1 tests/run.lua
       - name: Syntax-check plugin files
         run: |
-          luac5.1 -p main.lua
-          luac5.1 -p _meta.lua
-          luac5.1 -p picker.lua
+          for f in *.lua; do luac5.1 -p "$f"; done

@@ -28,6 +28,20 @@ function Picker.weight(stars)
     return 1 + (stars or 0)
 end
 
+--- Stars with the new-image boost applied: an image first seen less
+--- than boost.days ago counts as having boost.stars extra stars, so new
+--- wallpapers show up quickly instead of waiting to win the lottery.
+-- A first_seen of 0 or nil means "not new" (images present when the
+-- plugin was first installed are recorded that way).
+function Picker.effectiveStars(stars, first_seen, now, boost)
+    local s = stars or 0
+    if boost and boost.enabled and first_seen and first_seen > 0
+        and (now - first_seen) < (boost.days or 14) * 86400 then
+        s = s + (boost.stars or 2)
+    end
+    return s
+end
+
 --- Choose the next image key.
 -- @param files array of image keys (any unique strings), may be empty
 -- @param opts table:
